@@ -43,7 +43,7 @@ PYDIAG
   exit "$rc"
 }
 trap finish EXIT
-note "P041 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
+note "P041 exact packaged platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
 note "source $(git rev-parse HEAD)"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
@@ -123,17 +123,38 @@ STAGE=official-agent-checksum
 printf '%s  %s\n' 'baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656' "$BASE/private/tp-agent-linux-amd64" | sha256sum -c --status
 chmod 700 "$BASE/private/tp-agent-linux-amd64"
 note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656 (release plugin-connectors-v1.0.2; architecture-specific binary, no embedded VCS revision)'
-# Build only a local image. No login, push, registry publication, or marketplace calls.
-step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p041:local" "$REPO"
+# Pull only the independently reviewed existing immutable production candidate;
+# no rebuild, no CA overlay, no alternate tag, no fallback.
+[[ "$P041_CANDIDATE_REF" == ghcr.io/thingspanel/thingspanel-connector-powerwall-local@sha256:f6cddb719ca50a47632498d274d9bd4843caa8ceeb21f4a5cfce7b3fa94b25ab ]]
+[[ "$P041_CANDIDATE_CONFIG" == sha256:84d4fd9abb14518c0d18d63bc1858b587f447d1db6698cd83aecd302e364e0c5 ]]
+[[ "$P041_CANDIDATE_APP" == sha256:b589f4acfbace61a36e0340828781dc171106f9e781798410e8b8207415b5504 ]]
+step pull-exact-candidate docker pull --platform linux/amd64 "$P041_CANDIDATE_REF"
 STAGE=image-policy
-IMAGE=$(docker image inspect "$TP819_PROJECT-p041:local" --format '{{.Id}}')
-[[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
-python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
-import json,subprocess,sys
-x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild') and c.get('User')=='65534:65534' and set(c.get('ExposedPorts',{}))=={'9001/tcp'}
-PY
-note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
+IMAGE=$(docker image inspect "$P041_CANDIDATE_REF" --format '{{.Id}}')
+[[ "$IMAGE" == "$P041_CANDIDATE_CONFIG" ]]
+python3 - "$P041_CANDIDATE_REF" "$REPO" "$BASE/private" <<'PYIMAGE' > "$BASE/private/image-policy.log" 2>&1
+import hashlib,json,subprocess,sys,pathlib
+ref,repo,private=sys.argv[1:]
+x=json.loads(subprocess.check_output(['docker','image','inspect',ref]))[0]
+assert x['Os']=='linux' and x['Architecture']=='amd64'
+c=x['Config']
+assert c['User']=='65534:65534' and c['Entrypoint']==['/app'] and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild') and set(c.get('ExposedPorts',{}))=={'9001/tcp'}
+cid=subprocess.check_output(['docker','create','--platform','linux/amd64',ref],text=True).strip()
+p=pathlib.Path(private)/'candidate-bytecheck';p.mkdir()
+try:
+ subprocess.run(['docker','cp',cid+':/app',str(p/'app')],check=True)
+ subprocess.run(['docker','cp',cid+':/licenses',str(p/'licenses')],check=True)
+ def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+ assert sha(p/'app')=='b589f4acfbace61a36e0340828781dc171106f9e781798410e8b8207415b5504'
+ for name,digest in {'LICENSE':'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30','LICENSE_SCOPE.md':'f1e6a49b89b4a5dd4cce4725785e7062cc316dce80d1ffec4dca29036a3fe4be','NOTICE':'21c0b9293ce9f754282adeb39a081e02b7f1fc7158e6a74f5331a934fe26e700'}.items():
+  assert sha(p/'licenses'/name)==digest and (p/'licenses'/name).read_bytes()==(pathlib.Path(repo)/name).read_bytes()
+ assert sha(p/'licenses/third-party/go-stdlib-LICENSE.txt')=='2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067'
+ assert sha(p/'licenses/third-party/go-stdlib-PATENTS.txt')=='96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc'
+ for src in (pathlib.Path(repo)/'licenses').rglob('*'):
+  if src.is_file():assert (p/'licenses/third-party'/src.relative_to(pathlib.Path(repo)/'licenses')).read_bytes()==src.read_bytes()
+finally:subprocess.run(['docker','rm',cid],check=True,stdout=subprocess.DEVNULL)
+PYIMAGE
+note "PASS immutable candidate $P041_CANDIDATE_REF exact config $IMAGE and /app $P041_CANDIDATE_APP linux/amd64; rootless policy and source/toolchain license bytes; no image rebuild or CA overlay"
 # Signed operator catalog with a unique key for this disposable runner only.
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"
@@ -171,6 +192,7 @@ python3 "$CI/install_evidence.py" "$BASE/private/install.log" >> "$E"
 python3 "$CI/activation_evidence.py" >> "$E"
 if ((install_rc)); then exit "$install_rc"; fi
 note 'PASS official API install state enabled; not merely a health probe'
+note 'PASS missing required operator config pending, invalid CIDR /0 and multiline secret rejected, CA secret not exposed in install API'
 step actual-image-policy python3 "$CI/verify_running_policy.py" "$IMAGE"
 note 'PASS official runtime exact image nonroot/read-only/cap-drop, 10s, explicit CIDR and resolved operator CA secret'
 step actual-tenant-discovery-bind python3 "$CI/p041_bind.py"
@@ -186,4 +208,4 @@ grep -E '^PASS (cross-tenant telemetry denied|terminal authorization stops fixtu
 if ((readback_rc)); then exit "$readback_rc"; fi
 note 'PASS actual-readback-unbind'
 note 'PASS four Powerwall fixture roles: real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'
+note 'PASS EXACT PACKAGED PLATFORM ACCEPTANCE (synthetic-device test); original candidate image with normal installed CA secret, no CA derivative; physical hardware and formal signed default release NOT tested'

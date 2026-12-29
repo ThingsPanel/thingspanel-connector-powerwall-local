@@ -1,19 +1,36 @@
-name: P041 isolated ThingsPanel v1.4.10 acceptance
+name: P041 exact packaged ThingsPanel v1.4.10 acceptance
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  packages: read
 jobs:
   acceptance:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'ThingsPanel/thingspanel-connector-powerwall-local' && github.ref == 'refs/heads/tp819/p041-packaged-stock'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
       TP819_PROJECT: tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      P041_CANDIDATE_REF: ghcr.io/thingspanel/thingspanel-connector-powerwall-local@sha256:f6cddb719ca50a47632498d274d9bd4843caa8ceeb21f4a5cfce7b3fa94b25ab
+      P041_CANDIDATE_CONFIG: sha256:84d4fd9abb14518c0d18d63bc1858b587f447d1db6698cd83aecd302e364e0c5
+      P041_CANDIDATE_APP: sha256:b589f4acfbace61a36e0340828781dc171106f9e781798410e8b8207415b5504
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Actual isolated platform acceptance (no publication)
+      - name: Dedicated ephemeral registry credential directory
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/$TP819_PROJECT/docker-auth"
+          install -d -m 700 "$d"
+          echo "DOCKER_CONFIG=$d" >> "$GITHUB_ENV"
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          logout: false
+      - name: Actual exact packaged platform acceptance (no publication)
         run: |
           export TP819_LAB_DIR="$RUNNER_TEMP/$TP819_PROJECT/stack"
           export TP819_EVIDENCE="$RUNNER_TEMP/$TP819_PROJECT/evidence"
@@ -22,17 +39,25 @@ jobs:
           # identities must also be owned by root for cap_drop: ALL containers.
           # Use the disposable runner's root install path, not permissive chmod.
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "DOCKER_CONFIG=$DOCKER_CONFIG" "P041_CANDIDATE_REF=$P041_CANDIDATE_REF" "P041_CANDIDATE_CONFIG=$P041_CANDIDATE_CONFIG" "P041_CANDIDATE_APP=$P041_CANDIDATE_APP" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
           # Hand only the sanitized artifact and its directories back to runner.
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"
           fi
           exit "$rc"
+      - name: Remove dedicated registry credentials
+        if: always()
+        run: |
+          d="$RUNNER_TEMP/$TP819_PROJECT/docker-auth"
+          if [[ "${DOCKER_CONFIG:-}" == "$d" ]]; then
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            rm -rf -- "$d"
+          fi
       - name: Sanitized acceptance evidence (even on failure)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P041-v1410-${{ github.run_id }}-${{ github.run_attempt }}
+          name: P041-v100-exact-package-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/${{ env.TP819_PROJECT }}/evidence/acceptance.txt
           if-no-files-found: warn
           retention-days: 14
