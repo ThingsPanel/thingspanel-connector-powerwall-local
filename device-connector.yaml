@@ -1,0 +1,25 @@
+apiVersion: device-connector/v1alpha1
+kind: DeviceConnectorManifest
+metadata:
+  name: powerwall-local
+  displayName: "Powerwall 本地只读"
+  connectorKey: powerwall-local
+  version: "1.0.0"
+spec:
+  image: registry.example.com/thingspanel/powerwall-local:1.0.0
+  httpPort: 9001
+  healthCheckPath: /health
+  mqttTopicPrefix: "plugin/powerwall-local/"
+  deviceTypeSupport: direct
+  httpCallbacksEnabled: true
+  additionalInfo:
+    integration_kind: service_access
+  envVars:
+    LOG_LEVEL: "info"
+    SERVICE_SYNC_INTERVAL: "10s"
+    # Required operator env_user (CIDR and certificate) are in signed-catalog template; no default.
+  resources:
+    cpuRequest: "100m"
+    memoryRequest: "64Mi"
+    cpuLimit: "500m"
+    memoryLimit: "256Mi"

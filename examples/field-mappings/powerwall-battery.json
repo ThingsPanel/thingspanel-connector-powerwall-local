@@ -1,0 +1,26 @@
+{
+  "task_id": "P041",
+  "profile": "battery",
+  "status": "documentation-only field mapping, not resource-center package or device-template publication",
+  "telemetry": [
+    {
+      "data_identifier": "power",
+      "data_name": "power",
+      "unit": "W",
+      "data_type": "Number",
+      "read_write_flag": "R",
+      "description": "read-only legacy Gateway data"
+    },
+    {
+      "data_identifier": "soc",
+      "data_name": "soc",
+      "unit": "%",
+      "data_type": "Number",
+      "read_write_flag": "R",
+      "description": "read-only legacy Gateway data"
+    }
+  ],
+  "commands": [],
+  "attributes": [],
+  "events": []
+}

@@ -1,0 +1,4 @@
+ThingsPanel HTTP Poll Connector
+Copyright 2026 ThingsPanel contributors.
+
+First-party connector code is licensed under Apache-2.0 (LICENSE). Third-party libraries retain the license and copyright terms in their respective notices in licenses/. The ThingsPanel device-connector-sdk-go v1.1.0 is a first-party external dependency; its pinned module archive does not contain a LICENSE file. This repository does not relicense the SDK. The owner-authored affirmative license grant for the exact SDK v1.1.0 commit fa39f24ea7bdcbe781029ec515713e7804250134 is available at https://github.com/ThingsPanel/device-connector-sdk-go/tree/b9d144ebf337200717dd606f10512f69ebc5607b (PR #1 remains open; copies in licenses/thingspanel-sdk/). Existing third-party notices and license terms are preserved.

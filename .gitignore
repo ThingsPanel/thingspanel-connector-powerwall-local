@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.private.json
+*.bundle
+*.tar.gz
+*.test
+coverage.out
+.DS_Store
